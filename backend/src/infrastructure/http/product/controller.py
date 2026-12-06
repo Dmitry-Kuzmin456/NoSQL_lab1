@@ -1,21 +1,19 @@
-from datetime import datetime
-from decimal import Decimal
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, status
 
-from application.product.dto import ProductFilterDto, ProductSortBy
 from domain.user import UserRole
 from infrastructure.http.auth.dependencies import require_roles
 from infrastructure.http.cart.dependencies import CartServiceDep
 from infrastructure.http.favourites.dependencies import FavouritesServiceDep
 from infrastructure.http.middleware.authentication_middleware import (
+    CurrentUserDep,
     OptionalCurrentUserDep,
 )
 from infrastructure.http.product.schemas import (
     CreateProductRequest,
     ProductAnalyticsResponse,
+    ProductFilterRequest,
     ProductListResponse,
     ProductResponse,
     StockOperationRequest,
@@ -27,67 +25,17 @@ from .dependencies import ProductServiceDep
 router = APIRouter(prefix="/products", tags=["Products"])
 
 
-@router.get(
-    "",
+@router.post(
+    "/search",
     response_model=ProductListResponse,
     status_code=status.HTTP_200_OK,
     summary="Получить каталог товаров с фильтрацией и пагинацией",
 )
 def list_products(
     service: ProductServiceDep,
-    query: Annotated[
-        str | None,
-        Query(description="Поисковый запрос по названию или описанию"),
-    ] = None,
-    min_price: Annotated[
-        Decimal | None,
-        Query(ge=0, description="Минимальная цена"),
-    ] = None,
-    max_price: Annotated[
-        Decimal | None,
-        Query(ge=0, description="Максимальная цена"),
-    ] = None,
-    in_stock_only: Annotated[
-        bool,
-        Query(description="Только товары в наличии"),
-    ] = False,
-    sort_by: Annotated[
-        ProductSortBy,
-        Query(description="Сортировка товаров"),
-    ] = ProductSortBy.POPULARITY,
-    category_ids: Annotated[
-        list[UUID] | None,
-        Query(description="Фильтр по категориям"),
-    ] = None,
-    created_from: Annotated[
-        datetime | None,
-        Query(description="Дата создания от, включительно"),
-    ] = None,
-    created_to: Annotated[
-        datetime | None,
-        Query(description="Дата создания до, включительно"),
-    ] = None,
-    offset: Annotated[
-        int,
-        Query(ge=0, description="Смещение (offset)"),
-    ] = 0,
-    limit: Annotated[
-        int,
-        Query(ge=1, le=100, description="Лимит на страницу"),
-    ] = 50,
+    request: ProductFilterRequest | None = None,
 ) -> ProductListResponse:
-    filter_dto = ProductFilterDto(
-        query=query,
-        min_price=min_price,
-        max_price=max_price,
-        in_stock_only=in_stock_only,
-        sort_by=sort_by,
-        category_ids=category_ids,
-        created_from=created_from,
-        created_to=created_to,
-        offset=offset,
-        limit=limit,
-    )
+    filter_dto = (request or ProductFilterRequest()).to_dto()
     result = service.list(filter_dto)
     return ProductListResponse.from_dto(result)
 
@@ -112,9 +60,10 @@ def get_product_analytics(service: ProductServiceDep) -> ProductAnalyticsRespons
 )
 def create_product(
     request: CreateProductRequest,
+    current_user: CurrentUserDep,
     service: ProductServiceDep,
 ) -> ProductResponse:
-    product_dto = service.create(request.to_dto())
+    product_dto = service.create(current_user.id, request.to_dto())
     return ProductResponse.from_dto(product_dto)
 
 
@@ -158,9 +107,10 @@ def get_product_by_id(
 def update_product(
     product_id: UUID,
     request: UpdateProductRequest,
+    current_user: CurrentUserDep,
     service: ProductServiceDep,
 ) -> ProductResponse:
-    product_dto = service.update(product_id, request.to_dto())
+    product_dto = service.update(current_user.id, product_id, request.to_dto())
     return ProductResponse.from_dto(product_dto)
 
 
@@ -172,9 +122,10 @@ def update_product(
 )
 def delete_product(
     product_id: UUID,
+    current_user: CurrentUserDep,
     service: ProductServiceDep,
 ) -> None:
-    service.delete(product_id)
+    service.delete(current_user.id, product_id)
 
 
 @router.post(
@@ -187,9 +138,10 @@ def delete_product(
 def reserve_stock(
     product_id: UUID,
     request: StockOperationRequest,
+    current_user: CurrentUserDep,
     service: ProductServiceDep,
 ) -> ProductResponse:
-    product_dto = service.reserve_stock(product_id, request.amount)
+    product_dto = service.reserve_stock(current_user.id, product_id, request.amount)
     return ProductResponse.from_dto(product_dto)
 
 
@@ -203,7 +155,42 @@ def reserve_stock(
 def restore_stock(
     product_id: UUID,
     request: StockOperationRequest,
+    current_user: CurrentUserDep,
     service: ProductServiceDep,
 ) -> ProductResponse:
-    product_dto = service.restore_stock(product_id, request.amount)
+    product_dto = service.restore_stock(current_user.id, product_id, request.amount)
+    return ProductResponse.from_dto(product_dto)
+
+
+@router.post(
+    "/{product_id}/categories/{category_id}",
+    dependencies=[require_roles(UserRole.ADMIN)],
+    response_model=ProductResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Привязать категорию к товару",
+)
+def assign_category_to_product(
+    product_id: UUID,
+    category_id: UUID,
+    current_user: CurrentUserDep,
+    service: ProductServiceDep,
+) -> ProductResponse:
+    product_dto = service.add_category(product_id, category_id, current_user.id)
+    return ProductResponse.from_dto(product_dto)
+
+
+@router.delete(
+    "/{product_id}/categories/{category_id}/unlink",
+    dependencies=[require_roles(UserRole.ADMIN)],
+    response_model=ProductResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Отвязать категорию от товара",
+)
+def unlink_category_from_product(
+    product_id: UUID,
+    category_id: UUID,
+    current_user: CurrentUserDep,
+    service: ProductServiceDep,
+) -> ProductResponse:
+    product_dto = service.remove_category(product_id, category_id, current_user.id)
     return ProductResponse.from_dto(product_dto)

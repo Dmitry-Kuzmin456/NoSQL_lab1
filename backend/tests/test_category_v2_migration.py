@@ -11,7 +11,9 @@ from application.product.dto import ProductFilterDto, ProductSortBy
 from domain.category import Category
 from domain.product import Product
 from infrastructure.environment.settings import settings
+from infrastructure.event_bus.in_memory_event_bus import InMemoryEventBus
 from infrastructure.http.category.controller import search_categories
+from infrastructure.http.category.schemas import CategorySearchRequest
 from infrastructure.persistence.composite.category_repository import (
     CompositeCategoryRepository,
 )
@@ -84,6 +86,26 @@ class MockCouchDbClient:
             return False
         del self.dbs[db][doc_id]
         return True
+
+    def get_all_docs(
+        self,
+        db: str,
+        *,
+        include_docs: bool = False,
+        node: int = -1,
+    ) -> list[dict[str, Any]]:
+        self.ensure_database(db)
+        rows: list[dict[str, Any]] = []
+        for doc_id, doc in self.dbs[db].items():
+            row: dict[str, Any] = {
+                "id": doc_id,
+                "key": doc_id,
+                "value": {"rev": doc.get("_rev", "")},
+            }
+            if include_docs:
+                row["doc"] = dict(doc)
+            rows.append(row)
+        return rows
 
     def mutate_doc(
         self,
@@ -962,6 +984,7 @@ def test_product_service_nested_categories_and_attachments() -> None:
     from application.product.service import ProductService
     from domain.attachment import AttachmentMetadata
     from domain.category import Category
+    from infrastructure.event_bus.in_memory_event_bus import InMemoryEventBus
     from infrastructure.http.product.schemas import (
         CreateProductRequest,
         ProductAttachmentInput,
@@ -973,7 +996,8 @@ def test_product_service_nested_categories_and_attachments() -> None:
     mock_client = MockCouchDbClient()
     settings.app_version = 2
     repo = CouchDbProductRepository(client=mock_client)  # type: ignore[arg-type]
-    service = ProductService(product_repository=repo)
+    service = ProductService(product_repository=repo, event_bus=InMemoryEventBus())
+    admin_id = uuid4()
 
     # 1. Создание через DTO со вложенными данными
     cat1 = Category(name="Ноутбуки", slug="laptops")
@@ -988,7 +1012,7 @@ def test_product_service_nested_categories_and_attachments() -> None:
         categories=[cat1],
         attachments=[att1],
     )
-    resp_dto = service.create(create_dto)
+    resp_dto = service.create(admin_id, create_dto)
     assert resp_dto.name == "MacBook Pro"
     assert len(resp_dto.categories) == 1
     assert resp_dto.categories[0].name == "Ноутбуки"
@@ -1025,7 +1049,7 @@ def test_product_service_nested_categories_and_attachments() -> None:
     assert len(req_dto.attachments) == 1
     assert req_dto.attachments[0].filename == "photo.png"
 
-    created_prod = service.create(req_dto)
+    created_prod = service.create(admin_id, req_dto)
     assert len(created_prod.categories) == 1
     assert created_prod.categories[0].name == "Ультрабуки"
     assert len(created_prod.attachments) == 1
@@ -1042,7 +1066,7 @@ def test_product_service_nested_categories_and_attachments() -> None:
         ],
     )
     update_dto = update_req.to_dto()
-    updated_prod = service.update(created_prod.id, update_dto)
+    updated_prod = service.update(admin_id, created_prod.id, update_dto)
     assert updated_prod.name == "Dell XPS 15"
     assert len(updated_prod.categories) == 1
     assert updated_prod.categories[0].name == "Премиум ноутбуки"
@@ -1066,7 +1090,10 @@ def test_category_search_v2_and_v1_restriction() -> None:
         migrator=migrator,
         client=mock_client,  # type: ignore[arg-type]
     )
-    service = CategoryService(category_repository=composite_repo)
+    service = CategoryService(
+        category_repository=composite_repo,
+        event_bus=InMemoryEventBus(),
+    )
 
     # Заполняем категории в v2
     cat1 = Category(name="Ноутбуки", slug="laptops", description="Все ноутбуки")
@@ -1104,7 +1131,10 @@ def test_category_search_v2_and_v1_restriction() -> None:
     assert paginated.total == 1
 
     # Вызов HTTP контроллера в v2
-    http_resp = search_categories(service=service, query="бук", offset=0, limit=10)
+    http_resp = search_categories(
+        service=service,
+        request=CategorySearchRequest(query="бук", offset=0, limit=10),
+    )
     assert len(http_resp) == 2
     assert {c.name for c in http_resp} == {"Ноутбуки", "Ультрабуки"}
 
@@ -1120,7 +1150,10 @@ def test_category_search_v2_and_v1_restriction() -> None:
         assert exc.status_code == 400
 
     try:
-        search_categories(service=service, query="ноут", offset=0, limit=10)
+        search_categories(
+            service=service,
+            request=CategorySearchRequest(query="ноут", offset=0, limit=10),
+        )
         assert False, (
             "Ожидалось исключение CategorySearchNotSupportedInV1Exception в HTTP контроллере для v1"
         )

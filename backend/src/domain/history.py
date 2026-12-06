@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID, uuid1
 
 
 class OperationType(StrEnum):
@@ -17,6 +17,11 @@ class OperationType(StrEnum):
     CANCEL_ORDER = "CANCEL_ORDER"
     APPROVE_ORDER = "APPROVE_ORDER"
     REJECT_ORDER = "REJECT_ORDER"
+    CREATE_PRODUCT = "CREATE_PRODUCT"
+    UPDATE_PRODUCT = "UPDATE_PRODUCT"
+    DELETE_PRODUCT = "DELETE_PRODUCT"
+    RESERVE_STOCK = "RESERVE_STOCK"
+    RESTORE_STOCK = "RESTORE_STOCK"
     CHECKOUT = "CHECKOUT"
     USER_REGISTER = "USER_REGISTER"
     UPDATE_PROFILE = "UPDATE_PROFILE"
@@ -24,6 +29,21 @@ class OperationType(StrEnum):
     PASSWORD_RESET = "PASSWORD_RESET"
     ADD_STUDENT = "ADD_STUDENT"
     REMOVE_STUDENT = "REMOVE_STUDENT"
+    USER_LOGIN = "USER_LOGIN"
+    LOGIN_FAILED = "LOGIN_FAILED"
+    USER_LOGOUT = "USER_LOGOUT"
+    USER_LOGOUT_ALL = "USER_LOGOUT_ALL"
+    REQUEST_PASSWORD_RESET = "REQUEST_PASSWORD_RESET"
+    DELETE_ACCOUNT = "DELETE_ACCOUNT"
+    CREATE_CATEGORY = "CREATE_CATEGORY"
+    UPDATE_CATEGORY = "UPDATE_CATEGORY"
+    DELETE_CATEGORY = "DELETE_CATEGORY"
+    ASSIGN_PRODUCT_CATEGORY = "ASSIGN_PRODUCT_CATEGORY"
+    REMOVE_PRODUCT_CATEGORY = "REMOVE_PRODUCT_CATEGORY"
+    UPLOAD_ATTACHMENT = "UPLOAD_ATTACHMENT"
+    UPDATE_ATTACHMENT = "UPDATE_ATTACHMENT"
+    DELETE_ATTACHMENT = "DELETE_ATTACHMENT"
+    ADMIN_DELETE_USER = "ADMIN_DELETE_USER"
 
 
 @dataclass
@@ -33,7 +53,7 @@ class OperationEvent:
     target_id: UUID | None = None
     details: dict[str, Any] = field(default_factory=dict)
     timestamp: datetime = field(default_factory=lambda: datetime.now(UTC))
-    id: UUID = field(default_factory=uuid4)
+    id: UUID = field(default_factory=uuid1)
 
 
 @dataclass

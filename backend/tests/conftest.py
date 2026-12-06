@@ -46,6 +46,10 @@ os.environ["CASSANDRA__KEYSPACE"] = os.getenv("CASSANDRA__KEYSPACE", "store_test
 os.environ["CASSANDRA__CONSISTENCY_LEVEL"] = os.getenv(
     "CASSANDRA__CONSISTENCY_LEVEL", "QUORUM"
 )
+os.environ["NEO4J__URI"] = os.getenv("NEO4J__URI", "bolt://localhost:7688")
+os.environ["NEO4J__USER"] = os.getenv("NEO4J__USER", "neo4j")
+os.environ["NEO4J__PASSWORD"] = os.getenv("NEO4J__PASSWORD", "password")
+os.environ["NEO4J__DATABASE"] = os.getenv("NEO4J__DATABASE", "neo4j")
 
 
 from application.auth.service import AuthService

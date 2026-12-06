@@ -1,4 +1,4 @@
-name: nosql_lab3_test
+name: nosql_lab4_test
 
 services:
   postgres-test:

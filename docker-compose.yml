@@ -1,4 +1,4 @@
-name: nosql_lab3
+name: nosql_lab4
 
 services:
   postgres:

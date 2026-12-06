@@ -22,19 +22,19 @@
 + Провести назначенный эксперимент с производительностью, зафиксировать задержку и количество обработанных вершин и рёбер.
 
 ### Узлы
-+ `:User` — `{id, name, email, role, updated_at}`
-+ `:Product` — `{id, name, price, quantity, price_tier, orders_count, updated_at}`
-+ `:Action` — `{id, action_type, timestamp, quantity, amount, trace_code}`
-+ `:CategorySegment` — `{id: "{category_id}:{price_tier}", category_id, category_name, slug, price_tier, updated_at}`
++ `:User` — `{id, name}`
++ `:Product` — `{id, name, price, quantity, orders_count}`
++ `:Action` — `{id, action_type, timestamp, trace_code}`
++ `:CategorySegment` — `{id: "{category_id}:{price_tier}", category_id, category_name, price_tier}`
 
 ### Связи
-+ `(:User)-[:LAST_ACTION {updated_at}]->(:Action)` — указатель на последнее действие пользователя.
-+ `(:Action)-[:PREV_ACTION {delta_sec}]->(:Action)` — хронологическая цепочка действий пользователя.
++ `(:User)-[:LAST_ACTION]->(:Action)` — указатель на последнее действие пользователя.
++ `(:Action)-[:PREV_ACTION]->(:Action)` — хронологическая цепочка действий пользователя.
 + `(:Action)-[:TARGETS {action_weight}]->(:Product)` — целевой товар действия.
-+ `(:User)-[:INTERESTED_IN {score, purchased_count, favourited, in_cart, last_at}]->(:Product)` — актуальный профиль интереса пользователя к товару.
-+ `(:Product)-[:NEXT_PRODUCT {transitions, weight, last_at}]->(:Product)` — направленный переход интереса между товарами, выводимый из последовательности действий пользователей.
-+ `(:Product)-[:CO_PURCHASED {co_count, weight, last_at}]->(:Product)` — совместная покупка товаров в рамках одного чекаута.
-+ `(:Product)-[:IN_SEGMENT {assigned_at}]->(:CategorySegment)` — принадлежность товара гранулярному ценовому сегменту категории.
++ `(:User)-[:INTERESTED_IN {score, purchased_count, favourited, in_cart}]->(:Product)` — актуальный профиль интереса пользователя к товару.
++ `(:Product)-[:NEXT_PRODUCT {weight}]->(:Product)` — направленный переход интереса между товарами, выводимый из последовательности действий пользователей.
++ `(:Product)-[:CO_PURCHASED {co_count}]->(:Product)` — совместная покупка товаров в рамках одного чекаута (каноническое направление `min(id) -> max(id)`, обход без учёта направления).
++ `(:Product)-[:IN_SEGMENT]->(:CategorySegment)` — принадлежность товара гранулярному ценовому сегменту категории.
 
 ### Покрытие условий задания
 + Событийное обновление графа при действиях в магазине — каждое действие пользователя или изменение каталога атомарно обновляет производную проекцию графа без влияния на основные хранилища: новое действие продлевает хронологическую цепочку пользователя, актуализирует его интерес к товарам; совместная покупка нескольких товаров укрепляет связь между ними, а обновление товара актуализирует его ценовой сегмент.

@@ -182,6 +182,28 @@ services:
       retries: 15
       start_period: 30s
 
+  neo4j-init:
+    image: neo4j:5.26-community
+    container_name: neo4j_init
+    depends_on:
+      neo4j:
+        condition: service_healthy
+    volumes:
+      - ./backend/scripts/init_neo4j.cypher:/init_neo4j.cypher:ro
+    entrypoint:
+      - cypher-shell
+      - -a
+      - bolt://neo4j:7687
+      - -u
+      - neo4j
+      - -p
+      - password
+      - -d
+      - neo4j
+      - -f
+      - /init_neo4j.cypher
+    restart: "no"
+
   backend:
     build:
       context: ./backend
@@ -205,6 +227,8 @@ services:
         condition: service_completed_successfully
       neo4j:
         condition: service_healthy
+      neo4j-init:
+        condition: service_completed_successfully
 
   frontend:
     build:

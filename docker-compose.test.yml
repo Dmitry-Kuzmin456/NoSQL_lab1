@@ -176,6 +176,28 @@ services:
       retries: 20
       start_period: 30s
 
+  neo4j-init-test:
+    image: neo4j:5.26-community
+    container_name: nosql_neo4j_init_test
+    depends_on:
+      neo4j-test:
+        condition: service_healthy
+    volumes:
+      - ./backend/scripts/init_neo4j.cypher:/init_neo4j.cypher:ro
+    entrypoint:
+      - cypher-shell
+      - -a
+      - bolt://neo4j-test:7687
+      - -u
+      - neo4j
+      - -p
+      - password
+      - -d
+      - neo4j
+      - -f
+      - /init_neo4j.cypher
+    restart: "no"
+
 volumes:
   cassandra1-test-data:
   cassandra2-test-data:

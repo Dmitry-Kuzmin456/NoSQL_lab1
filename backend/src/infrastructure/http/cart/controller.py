@@ -1,10 +1,12 @@
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Query, status
 
 from domain.user import UserRole
 from infrastructure.http.auth.dependencies import require_roles
 from infrastructure.http.middleware.authentication_middleware import CurrentUserDep
+from infrastructure.http.product.schemas import ProductListResponse
 
 from .dependencies import CartServiceDep
 from .schemas import (
@@ -18,6 +20,15 @@ router = APIRouter(tags=["Cart"])
 def _get_cart(user_id: UUID, service: CartServiceDep) -> CartResponse:
     dto = service.get_by_user_id(user_id)
     return CartResponse.from_dto(dto)
+
+
+def _get_recommendations(
+    user_id: UUID,
+    limit: int,
+    service: CartServiceDep,
+) -> ProductListResponse:
+    dto = service.get_recommendations(user_id=user_id, limit=limit)
+    return ProductListResponse.from_dto(dto)
 
 
 def _update_quantity(
@@ -76,6 +87,42 @@ def get_cart_by_user_id(
     service: CartServiceDep,
 ) -> CartResponse:
     return _get_cart(user_id, service)
+
+
+@router.get(
+    "/users/me/cart/recommendations",
+    dependencies=[require_roles()],
+    response_model=ProductListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Получить рекомендации «Подойдёт сразу к вашим товарам» для корзины текущего пользователя",
+)
+def get_cart_recommendations_me(
+    current_user: CurrentUserDep,
+    service: CartServiceDep,
+    limit: Annotated[
+        int,
+        Query(ge=1, le=50, description="Максимальное количество рекомендуемых товаров"),
+    ] = 10,
+) -> ProductListResponse:
+    return _get_recommendations(current_user.id, limit, service)
+
+
+@router.get(
+    "/users/{user_id}/cart/recommendations",
+    dependencies=[require_roles(UserRole.ADMIN)],
+    response_model=ProductListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Получить рекомендации «Подойдёт сразу к вашим товарам» для корзины пользователя по ID (Admin)",
+)
+def get_cart_recommendations_by_user_id(
+    user_id: UUID,
+    service: CartServiceDep,
+    limit: Annotated[
+        int,
+        Query(ge=1, le=50, description="Максимальное количество рекомендуемых товаров"),
+    ] = 10,
+) -> ProductListResponse:
+    return _get_recommendations(user_id, limit, service)
 
 
 @router.patch(

@@ -1,5 +1,5 @@
 import { api } from "./client";
-import type { Cart, CheckoutResult, Favourites } from "./types";
+import type { Cart, CheckoutResult, Favourites, ProductList } from "./types";
 
 export function getFavourites(): Promise<Favourites> {
   return api<Favourites>("/api/users/me/favourites");
@@ -20,6 +20,13 @@ export function removeFavourite(productId: string): Promise<Favourites> {
 
 export function getCart(): Promise<Cart> {
   return api<Cart>("/api/users/me/cart");
+}
+
+export function getCartRecommendations(limit = 10): Promise<ProductList> {
+  return api<ProductList>(`/api/users/me/cart/recommendations?limit=${limit}`, {
+    cache: "no-store",
+    headers: { "Cache-Control": "no-cache" },
+  });
 }
 
 export function setCartQuantity(productId: string, quantity: number): Promise<Cart> {

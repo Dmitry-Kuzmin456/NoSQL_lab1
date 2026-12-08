@@ -16,6 +16,7 @@ import { formatRuDateOnly, parseRuDateTime } from "../lib/format";
 import { usePaths } from "../routing";
 
 const SORT_OPTIONS: { value: ProductSortBy; label: string }[] = [
+  { value: "recommendations", label: "Рекомендуемые" },
   { value: "popularity", label: "По популярности" },
   { value: "newest", label: "Сначала новые" },
   { value: "price_asc", label: "Сначала дешёвые" },
@@ -52,7 +53,7 @@ export function CatalogPage() {
       min_price: params.get("min_price") ?? "",
       max_price: params.get("max_price") ?? "",
       in_stock_only: params.get("in_stock_only") === "true",
-      sort_by: (params.get("sort_by") as ProductSortBy) || "popularity",
+      sort_by: (params.get("sort_by") as ProductSortBy) || "recommendations",
       category_ids: params.getAll("category_ids"),
       created_from: params.get("created_from") ?? "",
       created_to: params.get("created_to") ?? "",

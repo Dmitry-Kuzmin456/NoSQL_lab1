@@ -1588,4 +1588,18 @@ p {
   font-size: 13px;
 }
 
+.cart-recommendations {
+  margin-top: 28px;
+}
 
+.cart-recommendations__head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 14px;
+}
+
+.cart-recommendations__head h2 {
+  font-size: 20px;
+  font-weight: 650;
+}

@@ -33,10 +33,14 @@ router = APIRouter(prefix="/products", tags=["Products"])
 )
 def list_products(
     service: ProductServiceDep,
+    current_user: OptionalCurrentUserDep,
     request: ProductFilterRequest | None = None,
 ) -> ProductListResponse:
     filter_dto = (request or ProductFilterRequest()).to_dto()
-    result = service.list(filter_dto)
+    result = service.list(
+        filter_dto,
+        user_id=current_user.id if current_user is not None else None,
+    )
     return ProductListResponse.from_dto(result)
 
 

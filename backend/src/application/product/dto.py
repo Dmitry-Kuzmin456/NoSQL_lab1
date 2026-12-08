@@ -36,6 +36,7 @@ from enum import StrEnum
 
 
 class ProductSortBy(StrEnum):
+    RECOMMENDATIONS = "recommendations"
     POPULARITY = "popularity"
     PRICE_ASC = "price_asc"
     PRICE_DESC = "price_desc"

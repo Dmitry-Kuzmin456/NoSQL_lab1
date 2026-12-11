@@ -60,16 +60,18 @@ CALL () {
 
         UNION ALL
 
-        MATCH (user)-[:INTERESTED_IN]->(shared:Product)<-[:INTERESTED_IN]-(peer:User)
+        MATCH (user)-[:INTERESTED_IN]->(:Product)<-[:INTERESTED_IN]-(peer:User)
         WHERE peer <> user
-        WITH peer, count(DISTINCT shared) AS intersection
-        WITH intersection, COLLECT {
+        WITH DISTINCT peer
+        WITH COLLECT {
             MATCH (peer)-[:INTERESTED_IN]->(product:Product)
             RETURN DISTINCT product
         } AS peer_interests
         WITH peer_interests,
-             toFloat(intersection) / (size(interests) + size(peer_interests) - intersection)
-             AS similarity
+             gds.similarity.jaccard(
+                 [p IN interests | id(p)],
+                 [p IN peer_interests | id(p)]
+             ) AS similarity
         UNWIND peer_interests AS candidate
         WITH candidate, similarity
         WHERE NOT candidate IN interests

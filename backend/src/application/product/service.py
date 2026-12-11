@@ -148,7 +148,16 @@ class ProductService:
         user_id: UUID | None,
     ) -> builtins.list[Product]:
         fallback_filter = replace(filter_dto, sort_by=ProductSortBy.POPULARITY)
-        if user_id is None:
+        has_filters = (
+            bool(filter_dto.query and filter_dto.query.strip())
+            or filter_dto.min_price is not None
+            or filter_dto.max_price is not None
+            or filter_dto.in_stock_only
+            or bool(filter_dto.category_ids)
+            or filter_dto.created_from is not None
+            or filter_dto.created_to is not None
+        )
+        if user_id is None or has_filters:
             return self._product_repository.list(filter_dto=fallback_filter)
 
         recommended = self._recommendation_service.get_user_recommendations(

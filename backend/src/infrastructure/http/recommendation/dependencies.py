@@ -1,37 +1,21 @@
-from functools import cache
 from typing import Annotated
-from uuid import UUID
 
 from fastapi import Depends
 
-from application.recommendation.dto import RecommendedProductDto
 from application.recommendation.repository import IRecommendationRepository
 from application.recommendation.service import RecommendationService
+from infrastructure.environment.settings import settings
+from infrastructure.persistence.neo4j.connection import get_neo4j_driver
+from infrastructure.persistence.neo4j.recommendation_repository import (
+    Neo4jRecommendationRepository,
+)
 
 
-class _NoopRecommendationRepository(IRecommendationRepository):
-    """Временная заглушка до подключения реализации графового репозитория (Neo4j)."""
-
-    def get_user_recommendations(
-        self,
-        user_id: UUID,
-        limit: int = 50,
-        offset: int = 0,
-    ) -> list[RecommendedProductDto]:
-        return []
-
-    def find_common_neighbors(
-        self,
-        product_ids: list[UUID],
-        limit: int = 10,
-    ) -> list[RecommendedProductDto]:
-        return []
-
-
-@cache
 def get_recommendation_repository() -> IRecommendationRepository:
-    """Вернуть графовый репозиторий рекомендаций (Neo4j)."""
-    return _NoopRecommendationRepository()
+    return Neo4jRecommendationRepository(
+        driver=get_neo4j_driver(),
+        database=settings.neo4j.database,
+    )
 
 
 RecommendationRepositoryDep = Annotated[

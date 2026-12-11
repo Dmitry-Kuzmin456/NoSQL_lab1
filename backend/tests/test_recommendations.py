@@ -596,6 +596,14 @@ class TestRecommendationsHttpEndpoints:
             str(p5.id),
         ]
 
+        resp_filtered = client.post(
+            "/api/products/search",
+            headers=student_headers,
+            json={"sort_by": "recommendations", "query": "Alpha Book"},
+        )
+        assert resp_filtered.status_code == 200
+        assert [item["id"] for item in resp_filtered.json()["items"]] == [str(p1.id)]
+
         # 2. Anonymous catalog search with sort_by="recommendations" -> popularity fallback
         resp_anon = client.post(
             "/api/products/search",

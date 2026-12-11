@@ -16,6 +16,8 @@ container_id="$(docker run --rm -d \
     --cpus=2 --memory=2g \
     -p 127.0.0.1::7687 \
     -e "NEO4J_AUTH=neo4j/$password" \
+    -e 'NEO4J_PLUGINS=["graph-data-science"]' \
+    -e 'NEO4J_dbms_security_procedures_unrestricted=gds.*' \
     -e NEO4J_server_memory_heap_initial__size=256m \
     -e NEO4J_server_memory_heap_max__size=512m \
     -e NEO4J_server_memory_pagecache_size=128m \

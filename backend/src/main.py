@@ -93,6 +93,11 @@ def _run_couchdb_init_and_migration() -> None:
     except Exception as exc:  # noqa: BLE001
         logger.warning("Ошибка инициализации/миграции CouchDB: %s", exc)
 
+    try:
+        get_neo4j_projection().sync_catalog()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Ошибка загрузки каталога в граф рекомендаций: %s", exc)
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None]:

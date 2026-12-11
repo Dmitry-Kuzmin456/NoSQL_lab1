@@ -1,5 +1,7 @@
 from uuid import UUID
 
+from application.product.dto import ProductFilterDto
+
 from .dto import RecommendedProductDto
 from .repository import IRecommendationRepository
 
@@ -18,12 +20,14 @@ class RecommendationService:
         user_id: UUID,
         limit: int = 50,
         offset: int = 0,
-    ) -> list[RecommendedProductDto]:
+        filter_dto: ProductFilterDto | None = None,
+    ) -> list[RecommendedProductDto] | None:
         """Получить персональные рекомендации товаров (ID со score) для пользователя."""
         return self._recommendation_repository.get_user_recommendations(
             user_id=user_id,
             limit=limit,
             offset=offset,
+            filter_dto=filter_dto,
         )
 
     def get_common_neighbors(

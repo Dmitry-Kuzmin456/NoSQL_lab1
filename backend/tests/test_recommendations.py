@@ -201,10 +201,15 @@ class FakeRecommendationRepository(IRecommendationRepository):
         self,
         user_recommendations: dict[UUID, list[RecommendedProductDto]] | None = None,
         common_neighbors: list[RecommendedProductDto] | None = None,
+        filtered_recommendations: list[RecommendedProductDto] | None = None,
+        unavailable: bool = False,
     ) -> None:
         self._user_recommendations = user_recommendations or {}
         self._common_neighbors = common_neighbors or []
+        self._filtered_recommendations = filtered_recommendations or []
+        self._unavailable = unavailable
         self.user_rec_calls: list[tuple[UUID, int, int]] = []
+        self.user_rec_filters: list[ProductFilterDto | None] = []
         self.common_neighbor_calls: list[tuple[list[UUID], int]] = []
 
     def get_user_recommendations(
@@ -212,9 +217,18 @@ class FakeRecommendationRepository(IRecommendationRepository):
         user_id: UUID,
         limit: int = 50,
         offset: int = 0,
-    ) -> list[RecommendedProductDto]:
+        filter_dto: ProductFilterDto | None = None,
+    ) -> list[RecommendedProductDto] | None:
         self.user_rec_calls.append((user_id, limit, offset))
-        return self._user_recommendations.get(user_id, [])[offset : offset + limit]
+        self.user_rec_filters.append(filter_dto)
+        if self._unavailable:
+            return None
+        recommendations = (
+            self._filtered_recommendations
+            if filter_dto and filter_dto.query
+            else self._user_recommendations.get(user_id, [])
+        )
+        return recommendations[offset : offset + limit]
 
     def find_common_neighbors(
         self,
@@ -312,12 +326,12 @@ class TestProductRecommendationsSorting:
         assert [item.id for item in page2.items] == [p1.id]
         assert rec_repo.user_rec_calls == [(user_id, 3, 0), (user_id, 3, 3)]
 
-    def test_sort_by_recommendations_falls_back_to_popularity_for_anonymous_or_empty_recs(
+    def test_sort_by_recommendations_falls_back_for_anonymous_or_unavailable_graph(
         self,
     ) -> None:
         p1, p2, p3, p4, p5 = _make_products()
         product_repo = InMemoryProductRepository([p1, p2, p3, p4, p5])
-        rec_repo = FakeRecommendationRepository()
+        rec_repo = FakeRecommendationRepository(unavailable=True)
         service = ProductService(
             product_repository=product_repo,
             event_bus=InMemoryEventBus(),
@@ -332,11 +346,11 @@ class TestProductRecommendationsSorting:
         assert [item.id for item in anon_result.items] == [p1.id, p2.id, p3.id]
         assert rec_repo.user_rec_calls == []
 
-        empty_rec_result = service.list(
+        unavailable_result = service.list(
             ProductFilterDto(sort_by=ProductSortBy.RECOMMENDATIONS, limit=3),
             user_id=uuid4(),
         )
-        assert [item.id for item in empty_rec_result.items] == [p1.id, p2.id, p3.id]
+        assert [item.id for item in unavailable_result.items] == [p1.id, p2.id, p3.id]
         assert len(rec_repo.user_rec_calls) == 1
 
 
@@ -539,6 +553,7 @@ class TestRecommendationsHttpEndpoints:
                 RecommendedProductDto(product_id=p5.id, score=4.2),
                 RecommendedProductDto(product_id=p4.id, score=2.1),
             ],
+            filtered_recommendations=[RecommendedProductDto(product_id=p1.id, score=0)],
         )
 
         recommendation_service = RecommendationService(rec_repo)
@@ -603,6 +618,19 @@ class TestRecommendationsHttpEndpoints:
         )
         assert resp_filtered.status_code == 200
         assert [item["id"] for item in resp_filtered.json()["items"]] == [str(p1.id)]
+        assert rec_repo.user_rec_filters[-1].query == "Alpha Book"
+        resp_past_end = client.post(
+            "/api/products/search",
+            headers=student_headers,
+            json={
+                "sort_by": "recommendations",
+                "query": "Alpha Book",
+                "limit": 1,
+                "offset": 1,
+            },
+        )
+        assert resp_past_end.status_code == 200
+        assert resp_past_end.json()["items"] == []
 
         # 2. Anonymous catalog search with sort_by="recommendations" -> popularity fallback
         resp_anon = client.post(

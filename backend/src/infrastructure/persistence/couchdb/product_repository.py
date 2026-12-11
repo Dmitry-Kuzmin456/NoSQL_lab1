@@ -3,7 +3,6 @@ from __future__ import annotations
 import builtins
 import logging
 import re
-from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -48,30 +47,6 @@ from infrastructure.persistence.couchdb.product_mapper import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-def _created_at_lower_iso(value: datetime) -> str:
-    """Нижняя граница даты в том же ISO-формате, что и поле created_at."""
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=UTC)
-    return value.isoformat()
-
-
-def _created_at_upper_iso(value: datetime) -> str:
-    """Верхняя граница, исключающая следующий момент.
-
-    Календарный день без времени включает весь этот день.
-    """
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=UTC)
-    if (
-        value.hour == 0
-        and value.minute == 0
-        and value.second == 0
-        and value.microsecond == 0
-    ):
-        value = value + timedelta(days=1)
-    return value.isoformat()
 
 
 class CouchDbProductRepository(IProductRepository):
@@ -157,19 +132,24 @@ class CouchDbProductRepository(IProductRepository):
             if filter_dto.in_stock_only:
                 selector["quantity"] = {"$gt": 0}
             if filter_dto.query and filter_dto.query.strip():
-                q = re.escape(filter_dto.query.strip())
-                selector["name"] = {"$regex": f"(?i){q}"}
+                pattern = f"(?i){re.escape(filter_dto.query.strip())}"
+                selector["$and"] = [
+                    {
+                        "$or": [
+                            {"name": {"$regex": pattern}},
+                            {"description": {"$regex": pattern}},
+                        ]
+                    }
+                ]
+            if (created_from := filter_dto.created_from_inclusive) is not None:
+                selector.setdefault("created_at", {})["$gte"] = created_from.isoformat()
+            if (created_to := filter_dto.created_to_exclusive) is not None:
+                selector.setdefault("created_at", {})["$lt"] = created_to.isoformat()
 
             use_category_date_index = self._uses_category_date_index(filter_dto)
             if use_category_date_index:
                 category_ids = filter_dto.category_ids or []
                 selector["category_ids"] = {"$eq": str(category_ids[0])}
-                created_at: dict[str, str] = {}
-                if filter_dto.created_from is not None:
-                    created_at["$gte"] = _created_at_lower_iso(filter_dto.created_from)
-                if filter_dto.created_to is not None:
-                    created_at["$lt"] = _created_at_upper_iso(filter_dto.created_to)
-                selector["created_at"] = created_at
                 sort = [{"category_ids": "asc"}, {"created_at": "asc"}]
             elif filter_dto.category_ids:
                 cat_ids = [str(cid) for cid in filter_dto.category_ids]

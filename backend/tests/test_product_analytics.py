@@ -4,6 +4,7 @@ import json
 import subprocess
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from unittest.mock import Mock
 
 from application.product.dto import (
     IN_STOCK_STATE,
@@ -11,6 +12,7 @@ from application.product.dto import (
     ProductStateChangesDto,
 )
 from application.product.service import ProductService
+from application.recommendation.service import RecommendationService
 from infrastructure.environment.settings import settings
 from infrastructure.event_bus.in_memory_event_bus import InMemoryEventBus
 from infrastructure.persistence.couchdb.design_documents import (
@@ -157,6 +159,7 @@ def test_service_uses_cache_until_it_is_invalidated() -> None:
         product_repository=repo,  # type: ignore[arg-type]
         event_bus=InMemoryEventBus(),
         analytics_cache=cache,
+        recommendation_service=Mock(spec=RecommendationService),
     )
 
     assert service.average_changes_by_state() == stats

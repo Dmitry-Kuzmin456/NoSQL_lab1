@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from enum import StrEnum
 from uuid import UUID
 
 from domain.attachment import AttachmentMetadata
@@ -32,9 +33,6 @@ class ProductUpdateDto:
     attachments: list[AttachmentMetadata] | None = None
 
 
-from enum import StrEnum
-
-
 class ProductSortBy(StrEnum):
     RECOMMENDATIONS = "recommendations"
     POPULARITY = "popularity"
@@ -57,6 +55,25 @@ class ProductFilterDto:
     created_to: datetime | None = None
     offset: int = 0
     limit: int = 50
+
+    @property
+    def created_from_inclusive(self) -> datetime | None:
+        value = self.created_from
+        if value is not None and value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value
+
+    @property
+    def created_to_exclusive(self) -> datetime | None:
+        value = self.created_to
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=UTC)
+        # A calendar date sent by the catalog includes the entire day.
+        if (value.hour, value.minute, value.second, value.microsecond) == (0, 0, 0, 0):
+            value += timedelta(days=1)
+        return value
 
 
 @dataclass(frozen=True)

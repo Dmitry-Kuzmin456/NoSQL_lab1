@@ -309,9 +309,11 @@ def main() -> None:
                 "id": str(product.id),
                 "properties": {
                     "name": product.name,
+                    "description": product.description,
                     "price": float(product.price),
                     "quantity": product.quantity,
                     "orders_count": product.orders_count,
+                    "created_at": product.created_at,
                 },
                 "segments": [
                     {

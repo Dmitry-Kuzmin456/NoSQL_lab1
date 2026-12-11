@@ -4,6 +4,7 @@ import time
 from collections.abc import Generator
 from dataclasses import dataclass, field
 from decimal import Decimal
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import httpx
@@ -30,8 +31,9 @@ os.environ["AUTH__COOKIE_SAMESITE"] = "lax"
 os.environ["COUCHDB__NODE0_URL"] = os.getenv(
     "COUCHDB__NODE0_URL", "http://localhost:5984"
 )
+# API tests read their writes immediately, so both routes default to the same test node.
 os.environ["COUCHDB__NODE1_URL"] = os.getenv(
-    "COUCHDB__NODE1_URL", "http://localhost:5985"
+    "COUCHDB__NODE1_URL", os.environ["COUCHDB__NODE0_URL"]
 )
 os.environ["COUCHDB__USER"] = os.getenv("COUCHDB__USER", "admin")
 os.environ["COUCHDB__PASSWORD"] = os.getenv("COUCHDB__PASSWORD", "password")
@@ -59,7 +61,9 @@ from application.checkout.service import CheckoutService
 from application.favourites.service import FavouritesService
 from application.history.service import HistoryService
 from application.order.service import OrderService
+from application.product.analytics_cache import IProductAnalyticsCache
 from application.product.service import ProductService
+from application.recommendation.service import RecommendationService
 from application.recovery.service import RecoveryService
 from application.session.service import SessionService
 from application.teacher.service import TeacherService
@@ -121,6 +125,7 @@ from infrastructure.persistence.composite.history_repository import (
     CompositeHistoryRepository,
 )
 from infrastructure.persistence.couchdb.client import get_couchdb_client
+from infrastructure.persistence.couchdb.design_documents import ensure_product_indexes
 from infrastructure.persistence.couchdb.product_repository import (
     CouchDbProductRepository,
 )
@@ -219,6 +224,7 @@ def setup_docker_test_containers() -> Generator[None]:
 
     # Initialize PostgreSQL schema
     init_db()
+    ensure_product_indexes(get_couchdb_client())
 
     yield
 
@@ -358,10 +364,35 @@ def token_service() -> ITokenService:
 
 
 @pytest.fixture
+def recommendation_service() -> RecommendationService:
+    service = Mock(spec=RecommendationService)
+    service.get_user_recommendations.return_value = None
+    service.get_common_neighbors.return_value = []
+    return service
+
+
+@pytest.fixture
+def product_service(
+    repos: RepositoriesContainer,
+    recommendation_service: RecommendationService,
+) -> ProductService:
+    analytics_cache = Mock(spec=IProductAnalyticsCache)
+    analytics_cache.get.return_value = None
+    return ProductService(
+        product_repository=repos.product_repo,
+        event_bus=repos.event_bus,
+        analytics_cache=analytics_cache,
+        recommendation_service=recommendation_service,
+    )
+
+
+@pytest.fixture
 def client(
     repos: RepositoriesContainer,
     password_hasher: IPasswordHasher,
     token_service: ITokenService,
+    product_service: ProductService,
+    recommendation_service: RecommendationService,
 ) -> Generator[TestClient]:
     user_service = UserService(
         user_repository=repos.user_repo,
@@ -378,14 +409,11 @@ def client(
         token_service=token_service,
         event_bus=repos.event_bus,
     )
-    product_service = ProductService(
-        product_repository=repos.product_repo,
-        event_bus=repos.event_bus,
-    )
     cart_service = CartService(
         cart_repository=repos.cart_repo,
         product_service=product_service,
         event_bus=repos.event_bus,
+        recommendation_service=recommendation_service,
     )
     favourites_service = FavouritesService(
         favourites_repository=repos.favourites_repo,

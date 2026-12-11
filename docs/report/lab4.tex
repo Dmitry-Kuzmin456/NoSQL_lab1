@@ -1,0 +1,195 @@
+% Сборка рядом с исходником: cd docs/report && xelatex lab4.tex
+\documentclass[12pt,a4paper]{article}
+\usepackage[hmargin=24mm,vmargin=20mm]{geometry}
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setdefaultlanguage{russian}
+\IfFontExistsTF{Times New Roman}{\setmainfont{Times New Roman}}{\setmainfont{CMU Serif}}
+\IfFontExistsTF{Courier New}{%
+    \setmonofont[Scale=0.88]{Courier New}%
+    \newfontfamily\cyrillicfonttt[Scale=0.88]{Courier New}%
+}{%
+    \setmonofont[Scale=0.88]{CMU Typewriter Text}%
+    \newfontfamily\cyrillicfonttt[Scale=0.88]{CMU Typewriter Text}%
+}
+\usepackage{booktabs,tabularx,graphicx,xcolor,float}
+\usepackage[normalem]{ulem}
+\definecolor{reportlink}{HTML}{234A6B}
+\usepackage[colorlinks=true,urlcolor=reportlink,filecolor=reportlink,linkcolor=black]{hyperref}
+\hypersetup{pdftitle={Лабораторная работа №4. Графовая проекция магазина в Neo4j},
+    pdfauthor={Кузьмин Дмитрий Анатольевич, Софьин Вячеслав Евгеньевич}}
+\graphicspath{{../../measurements/neo4j-price-index/results/}%
+              {measurements/neo4j-price-index/results/}}
+\setlength{\parindent}{1.25cm}
+\setlength{\parskip}{2pt}
+\setlength{\intextsep}{8pt}
+\setlength{\textfloatsep}{12pt}
+\renewcommand{\arraystretch}{1.13}
+
+\begin{document}
+
+% Титульный лист
+\hypersetup{pageanchor=false}
+\begin{titlepage}
+\begin{center}
+    \LARGE Национальный исследовательский университет ИТМО\\[8mm]
+    Факультет Программной Инженерии и Компьютерной техники\\[37mm]
+    \huge \textbf{NoSQL}\\[2mm]
+    \textbf{Лабораторная работа №\,4}\\[2mm]
+\end{center}
+
+\vfill
+
+\begin{flushright}
+    \large
+    Выполнил:\\
+    Кузьмин Дмитрий Анатольевич,\\
+    Софьин Вячеслав Евгеньевич\\[3mm]
+    Группа:\\
+    P3309\\[3mm]
+    Преподаватель:\\
+    Деменев Тимур Гурбанович,\\
+    Коновалов Арсений Антонович
+\end{flushright}
+
+\vfill
+
+\begin{center}
+    Санкт-Петербург 2026
+\end{center}
+\end{titlepage}
+\hypersetup{pageanchor=true}
+
+\section{Задание}
+
+\subsection*{Вариант №1509}
+
+Продолжить разработку приложения из лабораторных работ №1–№3. Существующие CRUD API и ранее подключённые хранилища должны продолжать работать.
+
+Добавить графовую систему хранения: Neo4j.
+
+\subsection*{Дополнительные параметры}
+
+\begin{itemize}
+    \item сценарий графового расширения: рекомендации на основе общих связей и действий;
+    \item обязательный обход: поиск общих соседей \sout{двух} заданных вершин;
+    \item графовый алгоритм: сходство вершин по коэффициенту Жаккара;
+    \item синхронизация данных: событийное обновление вершин и рёбер через upsert;
+    \item эксперимент с производительностью: фильтрация по свойству с высокой кардинальностью.
+\end{itemize}
+
+\subsection*{Требования к программе}
+
+\begin{itemize}
+    \item Сохранить функциональность первых трёх лабораторных и использовать графовую БД как производную проекцию существующих данных
+    \item Спроектировать не менее четырёх типов вершин и четырёх типов направленных рёбер со свойствами и стабильными идентификаторами.
+    \item Реализовать назначенный сценарий синхронизации графа с исходными хранилищами.
+    \item Добавить API для обязательного обхода и назначенного графового алгоритма.
+    \item Реализовать запросы на Cypher, включая путь переменной длины; алгоритм выполнить средствами Cypher или Graph Data Science.
+    \item Создать constraint и индекс, затем сравнить план запроса через PROFILE.
+    \item Обновлять связанные вершины и рёбра в одной транзакции Neo4j.
+    \item Провести назначенный эксперимент с производительностью, зафиксировать задержку и количество обработанных вершин и рёбер.
+\end{itemize}
+
+\clearpage
+\section{Реализация}
+
+\begingroup
+\setlength{\emergencystretch}{2em}
+
+\subsection{Модель графа}
+
+Neo4j используется как производная проекция данных магазина. Каталог хранится в CouchDB, пользователи и заказы --- в PostgreSQL, корзины и избранное --- в Riak, история действий --- в Cassandra.
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{33mm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Вершина} & \textbf{Свойства} \\
+\midrule
+\texttt{User} & \texttt{id}, \texttt{name} \\
+\texttt{Product} & \texttt{id}, \texttt{name}, \texttt{price}, \texttt{quantity}, \texttt{orders\_count}, \texttt{created\_at} \\
+\texttt{Action} & \texttt{id}, \texttt{action\_type}, \texttt{timestamp}, \texttt{trace\_code} \\
+\texttt{CategorySegment} & \texttt{id}, \texttt{category\_id}, \texttt{category\_name}, \texttt{price\_tier} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Для всех типов вершин задано ограничение уникальности \texttt{id}. Идентификатор сегмента формируется как \texttt{\{category\_id\}:\{price\_tier\}}.
+
+Цепочка действий построена на связях \texttt{LAST\_ACTION} и \texttt{PREV\_ACTION}. Связь \texttt{TARGETS} указывает товар действия, \texttt{INTERESTED\_IN} хранит профиль интересов. Переходы и совместные покупки представлены связями \texttt{NEXT\_PRODUCT} и \texttt{CO\_PURCHASED}. Принадлежность к сегменту хранится в \texttt{IN\_SEGMENT}.
+
+\subsection{Рекомендации и API}
+
+\textbf{Корзина.} \texttt{GET} \path{/api/users/me/cart/recommendations} возвращает товары, непосредственно связанные со всеми товарами корзины. \texttt{CO\_PURCHASED} обходится в обе стороны, \texttt{NEXT\_PRODUCT} --- по направлению ребра. Результат ранжируется по сумме весов связей.
+
+\textbf{Каталог.} \texttt{POST} \path{/api/products/search} с параметром \texttt{sort\_by=}\allowbreak\texttt{recommendations} учитывает обход на 1--3 шага от товаров недавних действий, сходство пользователей по Жаккару и принадлежность к общим ценовым сегментам. Коэффициент Жаккара вычисляется по множествам товаров \texttt{INTERESTED\_IN}. В Cypher применяются фильтры по названию, наличию, категориям, цене и дате создания товара. Товары с положительной оценкой упорядочиваются по её убыванию, остальные подходящие товары --- по числу заказов. Пагинация выполняется после фильтрации и сортировки. Карточки загружаются из CouchDB.
+
+\endgroup
+\clearpage
+\section{Эксперимент с индексом}
+
+\subsection{Объект исследования}
+
+Измерялось выполнение запроса рекомендуемых товаров с фильтром по диапазону цен, включая расчёт оценок, сортировку и выдачу первой страницы. В тестовом каталоге цены уникальны. Для отбора товаров создан \texttt{RANGE}-индекс по свойству \texttt{Product.price}.
+
+\begin{verbatim}
+CREATE RANGE INDEX product_price IF NOT EXISTS
+FOR (p:Product) ON (p.price);
+\end{verbatim}
+
+\noindent Фрагмент запроса для отбора товаров по цене:
+
+\begin{verbatim}
+MATCH (p:Product)
+WHERE p.price >= $min_price AND p.price <= $max_price
+RETURN p, true AS eligible, 0.0 AS score
+\end{verbatim}
+
+\subsection{Методика}
+
+Замеры проводились в контейнере Neo4j с лимитами 2 CPU и 2 ГиБ памяти. Размер кучи составлял 256--512 МиБ
+
+Использовались каталоги из 1\,000, 10\,000 и 50\,000 товаров и ценовые интервалы, охватывавшие 1\% и 10\% каталога. Граф содержал 11 рёбер для расчёта трёх сигналов рекомендаций на каждом объёме. Для каждого диапазона выполнялось пять прогревочных и 30 замерных запусков без индекса и с индексом в состоянии \texttt{ONLINE}. Всего проведено 360 замеров. На странице выводилось до 20 товаров.
+
+Задержка измерялась от отправки запроса до получения всей страницы и сводки по Bolt. С помощью \texttt{PROFILE} фиксировались число вершин на выходе оператора доступа к товарам, строки на выходе операторов \texttt{Expand} и суммарные \texttt{DB Hits}.
+
+\clearpage
+\subsection{Результаты}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Задержка и число обращений к хранилищу}
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+Товаров & Доля & \multicolumn{2}{c}{Медиана, мс} & \multicolumn{2}{c}{p95, мс} & \multicolumn{2}{c}{Обращения} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(lr){7-8}
+ & & Без & С & Без & С & Без & С \\
+\midrule
+1\,000 & 1\% & 4,719 & 2,537 & 27,361 & 14,454 & 2\,085 & 95 \\
+1\,000 & 10\% & 3,736 & 2,908 & 14,506 & 3,641 & 2\,265 & 365 \\
+10\,000 & 1\% & 5,152 & 2,839 & 11,606 & 49,972 & 20\,265 & 365 \\
+10\,000 & 10\% & 5,945 & 2,523 & 16,849 & 4,966 & 22\,065 & 3\,065 \\
+50\,000 & 1\% & 14,266 & 2,927 & 25,294 & 5,244 & 101\,065 & 1\,565 \\
+50\,000 & 10\% & 17,484 & 5,273 & 21,630 & 6,488 & 110\,065 & 15\,065 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+В каталоге из 50\,000 товаров без индекса проверялась цена каждого товара. С индексом поиск по цене сразу отбирал 500 товаров для узкого диапазона и 5\,000 для широкого. В каждом замере обход связей давал 16 промежуточных результатов с учётом повторных проходов. Состав рекомендаций, их оценки и порядок совпали в обеих сериях.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.87\linewidth]{comparison.png}
+\caption{Медианная задержка и число обращений к хранилищу}
+\end{figure}
+
+Медианное время полного запроса сократилось во всех шести конфигурациях. 
+
+\section{Итог}
+
+Реализованы рекомендации для корзины и персональный поиск в каталоге с фильтрами и пагинацией. Эксперимент подтвердил применение индекса по цене и сокращение числа обращений к хранилищу для обоих диапазонов.
+
+\end{document}

@@ -6,6 +6,7 @@ from application.cart.service import CartService
 from application.favourites.dto import AddFavouriteDto
 from application.favourites.service import FavouritesService
 from application.product.service import ProductService
+from application.recommendation.service import RecommendationService
 from application.teacher.service import TeacherService
 from application.user.service import UserService
 from domain.favourites import FavouriteProduct
@@ -22,9 +23,12 @@ class TestServicesHydration:
         repos: RepositoriesContainer,
         student_user: User,
         sample_product: Product,
+        product_service: ProductService,
+        recommendation_service: RecommendationService,
     ) -> None:
-        product_service = ProductService(repos.product_repo, repos.event_bus)
-        cart_service = CartService(repos.cart_repo, product_service, repos.event_bus)
+        cart_service = CartService(
+            repos.cart_repo, product_service, repos.event_bus, recommendation_service
+        )
 
         # Создаем второй товар
         p2 = Product(
@@ -72,9 +76,12 @@ class TestServicesHydration:
         repos: RepositoriesContainer,
         student_user: User,
         sample_product: Product,
+        product_service: ProductService,
+        recommendation_service: RecommendationService,
     ) -> None:
-        product_service = ProductService(repos.product_repo, repos.event_bus)
-        cart_service = CartService(repos.cart_repo, product_service, repos.event_bus)
+        cart_service = CartService(
+            repos.cart_repo, product_service, repos.event_bus, recommendation_service
+        )
 
         # Напрямую в репозиторий Riak добавляем товар, которого нет в PostgreSQL
         fake_product_id = uuid4()
@@ -105,8 +112,8 @@ class TestServicesHydration:
         repos: RepositoriesContainer,
         student_user: User,
         sample_product: Product,
+        product_service: ProductService,
     ) -> None:
-        product_service = ProductService(repos.product_repo, repos.event_bus)
         fav_service = FavouritesService(
             repos.favourites_repo, product_service, repos.event_bus
         )
@@ -143,9 +150,9 @@ class TestServicesHydration:
         repos: RepositoriesContainer,
         teacher_user: User,
         student_user: User,
+        product_service: ProductService,
     ) -> None:
         user_service = UserService(repos.user_repo, None, repos.event_bus)  # type: ignore[arg-type]
-        product_service = ProductService(repos.product_repo, repos.event_bus)
         fav_service = FavouritesService(
             repos.favourites_repo, product_service, repos.event_bus
         )

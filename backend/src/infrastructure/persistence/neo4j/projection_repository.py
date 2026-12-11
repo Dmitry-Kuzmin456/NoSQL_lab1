@@ -90,6 +90,11 @@ class Neo4jProjectionRepository:
         with self._get_driver().session(database=self._database) as session:
             session.execute_write(self._apply, changes)
 
+    def upsert_products(self, products: list[dict[str, Any]]) -> None:
+        self._get_driver().execute_query(
+            _UPSERT_PRODUCTS, products=products, database_=self._database
+        )
+
     def _apply(
         self,
         tx: ManagedTransaction,

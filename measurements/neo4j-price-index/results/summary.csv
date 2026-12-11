@@ -1,0 +1,13 @@
+products,range_pct,mode,eligible_products,runs,median_ms,p95_ms,access_operator,access_rows,db_hits,expand_rows,returned_products
+1000,1,without_index,10,30,4.719,27.361,NodeByLabelScan,1000,2085,16,10
+1000,10,without_index,100,30,3.736,14.506,NodeByLabelScan,1000,2265,16,20
+1000,1,with_index,10,30,2.537,14.454,NodeIndexSeekByRange,10,95,16,10
+1000,10,with_index,100,30,2.908,3.641,NodeIndexSeekByRange,100,365,16,20
+10000,1,without_index,100,30,5.152,11.606,NodeByLabelScan,10000,20265,16,20
+10000,10,without_index,1000,30,5.945,16.849,NodeByLabelScan,10000,22065,16,20
+10000,1,with_index,100,30,2.839,49.972,NodeIndexSeekByRange,100,365,16,20
+10000,10,with_index,1000,30,2.523,4.966,NodeIndexSeekByRange,1000,3065,16,20
+50000,1,without_index,500,30,14.266,25.294,NodeByLabelScan,50000,101065,16,20
+50000,10,without_index,5000,30,17.484,21.63,NodeByLabelScan,50000,110065,16,20
+50000,1,with_index,500,30,2.927,5.244,NodeIndexSeekByRange,500,1565,16,20
+50000,10,with_index,5000,30,5.273,6.488,NodeIndexSeekByRange,5000,15065,16,20

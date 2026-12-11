@@ -1,6 +1,8 @@
 from abc import ABC, abstractmethod
 from uuid import UUID
 
+from application.product.dto import ProductFilterDto
+
 from .dto import RecommendedProductDto
 
 
@@ -13,13 +15,14 @@ class IRecommendationRepository(ABC):
         user_id: UUID,
         limit: int = 50,
         offset: int = 0,
-    ) -> list[RecommendedProductDto]:
+        filter_dto: ProductFilterDto | None = None,
+    ) -> list[RecommendedProductDto] | None:
         """Получить персональные рекомендации товаров для пользователя.
         Возвращает товары в порядке убывания score (сортировка и пагинация
         выполняются на стороне Neo4j). Учитывает расширение по цепочке недавних
         действий пользователя (сопутствующие товары и переходы с затуханием по
         удалённости), сходство пользователей по коэффициенту Жаккара и ценовые
-        сегменты категорий для холодного старта.
+        сегменты категорий для холодного старта. None означает недоступность графа.
         """
         raise NotImplementedError
 

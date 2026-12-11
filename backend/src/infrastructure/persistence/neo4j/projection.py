@@ -1,5 +1,7 @@
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import UTC
 from threading import Lock
 from typing import Any
 from uuid import UUID
@@ -9,11 +11,13 @@ from application.category.repository import ICategoryRepository
 from application.event_bus import IEventBus
 from application.favourites.repository import IFavouritesRepository
 from application.order.repository import IOrderRepository
+from application.product.dto import ProductFilterDto, ProductSortBy
 from application.product.repository import IProductRepository
 from application.user.repository import IUserRepository
 from domain.history import OperationEvent
 from domain.history import OperationType as Operation
 from domain.order import OrderStatus
+from domain.product import Product
 from domain.user import User
 
 from .projection_repository import Neo4jProjectionRepository, ProjectionChanges
@@ -115,6 +119,22 @@ class Neo4jProjection:
         self._lock = Lock()
         event_bus.subscribe(OperationEvent, self.handle_event)
 
+    def sync_catalog(self) -> None:
+        batch_size = 100
+        offset = 0
+        while True:
+            with self._lock:
+                products = self._products.list(
+                    ProductFilterDto(
+                        sort_by=ProductSortBy.NEWEST, offset=offset, limit=batch_size
+                    )
+                )
+                if products:
+                    self._repository.upsert_products(self._product_rows(products))
+            if len(products) < batch_size:
+                return
+            offset += len(products)
+
     def handle_event(self, event: OperationEvent) -> None:
         # Снимки исходных данных и запись графа идут последовательно внутри процесса.
         with self._lock:
@@ -163,7 +183,11 @@ class Neo4jProjection:
             )
             if deleted_product is not None:
                 product_ids.discard(deleted_product)
-            products = self._product_rows(product_ids)
+            products = self._product_rows(
+                product
+                for product_id in sorted(product_ids)
+                if (product := self._products.get_by_id(product_id)) is not None
+            )
             existing_ids = {row["id"] for row in products}
             self._repository.apply(
                 ProjectionChanges(
@@ -215,12 +239,12 @@ class Neo4jProjection:
             purchases=purchases,
         )
 
-    def _product_rows(self, product_ids: set[UUID]) -> list[dict[str, Any]]:
+    def _product_rows(self, products: Iterable[Product]) -> list[dict[str, Any]]:
         rows = []
-        for product_id in sorted(product_ids):
-            product = self._products.get_by_id(product_id)
-            if product is None:
-                continue
+        for product in products:
+            created_at = product.created_at
+            if created_at.tzinfo is None:
+                created_at = created_at.replace(tzinfo=UTC)
             tier = (
                 "budget"
                 if product.price < 5000
@@ -233,9 +257,11 @@ class Neo4jProjection:
                     "id": str(product.id),
                     "properties": {
                         "name": product.name,
+                        "description": product.description,
                         "price": float(product.price),
                         "quantity": product.quantity,
                         "orders_count": product.orders_count,
+                        "created_at": created_at,
                     },
                     "segments": [
                         {

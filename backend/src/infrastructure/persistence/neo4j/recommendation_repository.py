@@ -33,6 +33,7 @@ WITH user,
      COLLECT {
          MATCH history = (user)-[:LAST_ACTION]->(:Action)
              -[:PREV_ACTION*0..9]->(:Action)-[target:TARGETS]->(product:Product)
+         WHERE coalesce(target.action_weight, 1.0) > 0
          WITH product,
               max(toFloat(coalesce(target.action_weight, 1.0)) / (length(history) - 1)) AS score
          RETURN {product: product, score: score}

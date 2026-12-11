@@ -52,6 +52,7 @@ class CheckoutService:
                 details={
                     "total_orders": len(created_orders),
                     "total_amount": f"{total_amount:.2f}",
+                    "product_ids": [str(order.product_id) for order in created_orders],
                 },
             )
         )

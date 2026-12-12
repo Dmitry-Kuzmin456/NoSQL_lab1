@@ -1,6 +1,7 @@
 from datetime import UTC
 from decimal import Decimal
 from typing import Any
+from unittest.mock import Mock
 from uuid import uuid4
 
 from application.category.exceptions import (
@@ -980,8 +981,10 @@ def test_product_list_filter_by_category() -> None:
 
 def test_product_service_nested_categories_and_attachments() -> None:
     """Тест создания и обновления товара с вложенными категориями и вложениями через ProductService."""
+    from application.product.analytics_cache import IProductAnalyticsCache
     from application.product.dto import ProductCreateDto
     from application.product.service import ProductService
+    from application.recommendation.service import RecommendationService
     from domain.attachment import AttachmentMetadata
     from domain.category import Category
     from infrastructure.event_bus.in_memory_event_bus import InMemoryEventBus
@@ -996,7 +999,12 @@ def test_product_service_nested_categories_and_attachments() -> None:
     mock_client = MockCouchDbClient()
     settings.app_version = 2
     repo = CouchDbProductRepository(client=mock_client)  # type: ignore[arg-type]
-    service = ProductService(product_repository=repo, event_bus=InMemoryEventBus())
+    service = ProductService(
+        product_repository=repo,
+        event_bus=InMemoryEventBus(),
+        analytics_cache=Mock(spec=IProductAnalyticsCache),
+        recommendation_service=Mock(spec=RecommendationService),
+    )
     admin_id = uuid4()
 
     # 1. Создание через DTO со вложенными данными

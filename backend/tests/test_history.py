@@ -32,6 +32,12 @@ class TestHistoryFunctional:
             headers=student_auth_headers,
             json={"quantity": 2},
         )
+        updated = client.patch(
+            f"/api/users/me/cart/items/{sample_product.id}",
+            headers=student_auth_headers,
+            json={"quantity": 3},
+        )
+        assert updated.status_code == 200
 
         # Запрашиваем историю
         response = client.get("/api/users/me/history", headers=student_auth_headers)
@@ -39,10 +45,11 @@ class TestHistoryFunctional:
         data = response.json()
         assert data["user_id"] == str(student_user.id)
         events = data["events"]
-        assert len(events) >= 2
+        assert len(events) >= 3
 
         actions = [e["action"] for e in events]
         assert OperationType.ADD_FAVOURITE.value in actions
+        assert OperationType.ADD_CART_ITEM.value in actions
         assert OperationType.UPDATE_CART_ITEM.value in actions
 
     def test_history_pagination(

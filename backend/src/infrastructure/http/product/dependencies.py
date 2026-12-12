@@ -10,6 +10,9 @@ from infrastructure.event_bus.dependencies import EventBusDep
 from infrastructure.http.product.category.dependencies import (
     get_category_repository,
 )
+from infrastructure.http.recommendation.dependencies import (
+    RecommendationServiceDep,
+)
 from infrastructure.persistence.couchdb.client import get_couchdb_client
 from infrastructure.persistence.couchdb.product_repository import (
     CouchDbProductRepository,
@@ -40,11 +43,13 @@ ProductRepositoryDep = Annotated[IProductRepository, Depends(get_product_reposit
 def get_product_service(
     product_repository: ProductRepositoryDep,
     event_bus: EventBusDep,
+    recommendation_service: RecommendationServiceDep,
 ) -> ProductService:
     return ProductService(
         product_repository=product_repository,
         event_bus=event_bus,
         analytics_cache=get_product_analytics_cache(),
+        recommendation_service=recommendation_service,
     )
 
 

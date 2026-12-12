@@ -1,4 +1,4 @@
-name: nosql_lab3_test
+name: nosql_lab4_test
 
 services:
   postgres-test:
@@ -156,6 +156,48 @@ services:
     volumes:
       - ./backend/scripts/init_cassandra_test.cql:/init_cassandra_test.cql:ro
     entrypoint: ["cqlsh", "cassandra1-test", "-f", "/init_cassandra_test.cql"]
+    restart: "no"
+
+  neo4j-test:
+    image: neo4j:5.26-community
+    container_name: nosql_neo4j_test
+    environment:
+      NEO4J_AUTH: neo4j/password
+      NEO4J_PLUGINS: '["graph-data-science"]'
+      NEO4J_dbms_security_procedures_unrestricted: gds.*
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 256m
+    ports:
+      - "7475:7474"
+      - "7688:7687"
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p password 'RETURN 1' || exit 1"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 30s
+
+  neo4j-init-test:
+    image: neo4j:5.26-community
+    container_name: nosql_neo4j_init_test
+    depends_on:
+      neo4j-test:
+        condition: service_healthy
+    volumes:
+      - ./backend/scripts/init_neo4j.cypher:/init_neo4j.cypher:ro
+    entrypoint:
+      - cypher-shell
+      - -a
+      - bolt://neo4j-test:7687
+      - -u
+      - neo4j
+      - -p
+      - password
+      - -d
+      - neo4j
+      - -f
+      - /init_neo4j.cypher
     restart: "no"
 
 volumes:

@@ -2,7 +2,9 @@ from decimal import Decimal
 from uuid import UUID
 
 from application.event_bus import IEventBus
+from application.product.dto import ProductListResponseDto
 from application.product.service import ProductService
+from application.recommendation.service import RecommendationService
 from domain.cart import Cart
 from domain.history import OperationEvent, OperationType
 
@@ -23,10 +25,12 @@ class CartService:
         cart_repository: ICartRepository,
         product_service: ProductService,
         event_bus: IEventBus,
+        recommendation_service: RecommendationService,
     ) -> None:
         self._cart_repository = cart_repository
         self._product_service = product_service
         self._event_bus = event_bus
+        self._recommendation_service = recommendation_service
 
     def _build_response_dto(self, cart: Cart) -> CartResponseDto:
         if not cart.cart_products:
@@ -164,6 +168,32 @@ class CartService:
         )
 
         return self._build_response_dto(Cart(user_id=user_id))
+
+    def get_recommendations(
+        self,
+        user_id: UUID,
+        limit: int = 10,
+    ) -> ProductListResponseDto:
+        cart = self._get_or_create(user_id)
+        cart_product_ids = [item.product_id for item in cart.cart_products]
+
+        candidates = self._recommendation_service.get_common_neighbors(
+            product_ids=cart_product_ids,
+            limit=limit,
+        )
+        if not candidates:
+            return ProductListResponseDto(items=[], offset=0, limit=limit)
+
+        cart_ids_set = set(cart_product_ids)
+        candidate_ids = list(
+            dict.fromkeys(
+                c.product_id for c in candidates if c.product_id not in cart_ids_set
+            )
+        )
+        products_map = self._product_service.get_by_ids(candidate_ids)
+        items = [products_map[pid] for pid in candidate_ids if pid in products_map]
+
+        return ProductListResponseDto(items=items, offset=0, limit=limit)
 
     def _get_or_create(self, user_id: UUID) -> Cart:
         cart = self._cart_repository.get_by_user_id(user_id)

@@ -1,4 +1,4 @@
-name: nosql_lab3
+name: nosql_lab4
 
 services:
   postgres:
@@ -82,8 +82,13 @@ services:
       CASSANDRA_RACK: rack1
       CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch
       CASSANDRA_SEEDS: cassandra1
-      MAX_HEAP_SIZE: 512M
-      HEAP_NEWSIZE: 128M
+      MAX_HEAP_SIZE: 384M
+      MAX_DIRECT_MEMORY_SIZE: 128M
+      JVM_EXTRA_OPTS: "-XX:-AlwaysPreTouch -Xms128M -XX:ParallelGCThreads=2 -XX:ConcGCThreads=2"
+    ulimits:
+      memlock:
+        soft: 0
+        hard: 0
     ports:
       - "9042:9042"
     volumes:
@@ -105,8 +110,13 @@ services:
       CASSANDRA_RACK: rack1
       CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch
       CASSANDRA_SEEDS: cassandra1
-      MAX_HEAP_SIZE: 512M
-      HEAP_NEWSIZE: 128M
+      MAX_HEAP_SIZE: 384M
+      MAX_DIRECT_MEMORY_SIZE: 128M
+      JVM_EXTRA_OPTS: "-XX:-AlwaysPreTouch -Xms128M -XX:ParallelGCThreads=2 -XX:ConcGCThreads=2"
+    ulimits:
+      memlock:
+        soft: 0
+        hard: 0
     ports:
       - "9043:9042"
     volumes:
@@ -131,13 +141,20 @@ services:
       CASSANDRA_RACK: rack1
       CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch
       CASSANDRA_SEEDS: cassandra1
-      MAX_HEAP_SIZE: 512M
-      HEAP_NEWSIZE: 128M
+      MAX_HEAP_SIZE: 384M
+      MAX_DIRECT_MEMORY_SIZE: 128M
+      JVM_EXTRA_OPTS: "-XX:-AlwaysPreTouch -Xms128M -XX:ParallelGCThreads=2 -XX:ConcGCThreads=2"
+    ulimits:
+      memlock:
+        soft: 0
+        hard: 0
     ports:
       - "9044:9042"
     volumes:
       - cassandra3-data:/var/lib/cassandra
     depends_on:
+      cassandra1:
+        condition: service_healthy
       cassandra2:
         condition: service_healthy
     healthcheck:
@@ -162,6 +179,50 @@ services:
     entrypoint: ["cqlsh", "cassandra1", "-f", "/init_cassandra.cql"]
     restart: "no"
 
+  neo4j:
+    image: neo4j:5.26-community
+    container_name: neo4j
+    environment:
+      NEO4J_AUTH: neo4j/password
+      NEO4J_PLUGINS: '["graph-data-science"]'
+      NEO4J_dbms_security_procedures_unrestricted: gds.*
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 256m
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    volumes:
+      - neo4j-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p password 'RETURN 1' || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+      start_period: 30s
+
+  neo4j-init:
+    image: neo4j:5.26-community
+    container_name: neo4j_init
+    depends_on:
+      neo4j:
+        condition: service_healthy
+    volumes:
+      - ./backend/scripts/init_neo4j.cypher:/init_neo4j.cypher:ro
+    entrypoint:
+      - cypher-shell
+      - -a
+      - bolt://neo4j:7687
+      - -u
+      - neo4j
+      - -p
+      - password
+      - -d
+      - neo4j
+      - -f
+      - /init_neo4j.cypher
+    restart: "no"
+
   backend:
     build:
       context: ./backend
@@ -182,6 +243,10 @@ services:
       couchdb2:
         condition: service_healthy
       cassandra-init:
+        condition: service_completed_successfully
+      neo4j:
+        condition: service_healthy
+      neo4j-init:
         condition: service_completed_successfully
 
   frontend:
@@ -204,3 +269,4 @@ volumes:
   cassandra1-data:
   cassandra2-data:
   cassandra3-data:
+  neo4j-data:

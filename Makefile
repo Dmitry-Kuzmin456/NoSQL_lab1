@@ -1,3 +1,5 @@
+COMPOSE ?= docker compose
+
 .PHONY: up seed
 
 up:
@@ -6,8 +8,6 @@ up:
 	docker compose up -d --build
 
 seed:
-	COUCHDB_URL=http://127.0.0.1:5984 \
-	COUCHDB_USER=admin \
-	COUCHDB_PASSWORD=password \
-	COUCHDB_PRODUCTS_DB=products \
-	python3 backend/scripts/seed_products.py
+	$(COMPOSE) run --rm --no-deps -T \
+		-v "$(CURDIR)/backend/scripts:/app/scripts:ro" \
+		backend /app/.venv/bin/python /app/scripts/seed_demo.py

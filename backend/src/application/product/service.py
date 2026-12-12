@@ -1,4 +1,5 @@
 import builtins
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -7,6 +8,7 @@ from application.attachment.dto import AttachmentResponseDto
 from application.category.dto import CategoryResponseDto
 from application.event_bus import IEventBus
 from application.product.analytics_cache import IProductAnalyticsCache
+from application.recommendation.service import RecommendationService
 from domain.history import OperationEvent, OperationType
 from domain.product import Product
 
@@ -15,6 +17,7 @@ from .dto import (
     ProductFilterDto,
     ProductListResponseDto,
     ProductResponseDto,
+    ProductSortBy,
     ProductStateChangesDto,
     ProductUpdateDto,
 )
@@ -34,11 +37,13 @@ class ProductService:
         self,
         product_repository: IProductRepository,
         event_bus: IEventBus,
-        analytics_cache: IProductAnalyticsCache | None = None,
+        analytics_cache: IProductAnalyticsCache,
+        recommendation_service: RecommendationService,
     ) -> None:
         self._product_repository = product_repository
         self._event_bus = event_bus
         self._analytics_cache = analytics_cache
+        self._recommendation_service = recommendation_service
 
     def create(self, user_id: UUID, dto: ProductCreateDto) -> ProductResponseDto:
         if not dto.name.strip():
@@ -114,11 +119,16 @@ class ProductService:
     def list(
         self,
         filter_dto: ProductFilterDto | None = None,
+        user_id: UUID | None = None,
     ) -> ProductListResponseDto:
         if filter_dto is None:
             filter_dto = ProductFilterDto()
 
-        items = self._product_repository.list(filter_dto=filter_dto)
+        if filter_dto.sort_by == ProductSortBy.RECOMMENDATIONS:
+            items = self._list_recommended(filter_dto=filter_dto, user_id=user_id)
+        else:
+            items = self._product_repository.list(filter_dto=filter_dto)
+
         response_items: list[ProductResponseDto] = []
         for p in items:
             cats = self._product_repository.get_categories(p.id)
@@ -131,6 +141,30 @@ class ProductService:
             offset=filter_dto.offset,
             limit=filter_dto.limit,
         )
+
+    def _list_recommended(
+        self,
+        filter_dto: ProductFilterDto,
+        user_id: UUID | None,
+    ) -> builtins.list[Product]:
+        fallback_filter = replace(filter_dto, sort_by=ProductSortBy.POPULARITY)
+        if user_id is None:
+            return self._product_repository.list(filter_dto=fallback_filter)
+
+        recommended = self._recommendation_service.get_user_recommendations(
+            user_id=user_id,
+            limit=filter_dto.limit,
+            offset=filter_dto.offset,
+            filter_dto=filter_dto,
+        )
+        if recommended is None:
+            return self._product_repository.list(filter_dto=fallback_filter)
+
+        recommended_ids = list(dict.fromkeys(item.product_id for item in recommended))
+        products_by_id = {
+            p.id: p for p in self._product_repository.get_by_ids(recommended_ids)
+        }
+        return [products_by_id[pid] for pid in recommended_ids if pid in products_by_id]
 
     def update(
         self, user_id: UUID, product_id: UUID, dto: ProductUpdateDto

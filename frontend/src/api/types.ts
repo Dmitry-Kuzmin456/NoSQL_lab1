@@ -75,6 +75,7 @@ export type ProductAnalytics = {
 };
 
 export type ProductSortBy =
+  | "recommendations"
   | "popularity"
   | "price_asc"
   | "price_desc"

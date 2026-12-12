@@ -50,6 +50,8 @@ from infrastructure.persistence.couchdb.design_documents import (
     ensure_product_indexes,
     ensure_validation_design_docs,
 )
+from infrastructure.persistence.neo4j.connection import close_neo4j_driver
+from infrastructure.persistence.neo4j.dependencies import get_neo4j_projection
 from infrastructure.persistence.postgres.connection import close_postgres_pool, init_db
 from infrastructure.persistence.riak.client import close_riak_client
 
@@ -91,18 +93,27 @@ def _run_couchdb_init_and_migration() -> None:
     except Exception as exc:  # noqa: BLE001
         logger.warning("Ошибка инициализации/миграции CouchDB: %s", exc)
 
+    try:
+        get_neo4j_projection().sync_catalog()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Ошибка загрузки каталога в граф рекомендаций: %s", exc)
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
     init_db()
     get_history_service()
     get_product_analytics_cache()
+    get_neo4j_projection()
     asyncio.create_task(asyncio.to_thread(_run_couchdb_init_and_migration))
-    yield
-    close_postgres_pool()
-    close_riak_client()
-    close_couchdb_client()
-    close_cassandra_session()
+    try:
+        yield
+    finally:
+        close_neo4j_driver()
+        close_postgres_pool()
+        close_riak_client()
+        close_couchdb_client()
+        close_cassandra_session()
 
 
 class App(FastAPI):

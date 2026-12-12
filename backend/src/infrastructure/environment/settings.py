@@ -64,6 +64,13 @@ class CassandraSettings(BaseModel):
         return [h.strip() for h in self.hosts.split(",") if h.strip()]
 
 
+class Neo4jSettings(BaseModel):
+    uri: str
+    user: str
+    password: str
+    database: str
+
+
 class Settings(BaseSettings):
     app_version: int
     riak: RiakSettings
@@ -71,6 +78,7 @@ class Settings(BaseSettings):
     auth: AuthSettings
     couchdb: CouchDbSettings
     cassandra: CassandraSettings
+    neo4j: Neo4jSettings
 
     model_config = SettingsConfigDict(
         env_file=_ENV_FILE,

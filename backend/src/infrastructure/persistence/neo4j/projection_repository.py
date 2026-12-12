@@ -29,6 +29,38 @@ SET segment += item
 MERGE (product)-[:IN_SEGMENT]->(segment)
 """
 
+_DELETE_PRODUCT = """
+MATCH (p:Product {id: $id})
+OPTIONAL MATCH (p)-[:IN_SEGMENT]->(s:CategorySegment)
+WITH p, collect(s) AS segments
+DETACH DELETE p
+WITH segments
+UNWIND segments AS segment
+WITH segment
+WHERE NOT EXISTS { MATCH (:Product)-[:IN_SEGMENT]->(segment) }
+DELETE segment
+"""
+
+_RENAME_CATEGORY_SEGMENT = """
+MATCH (s:CategorySegment {category_id: $id})
+SET s.category_name = $name
+"""
+
+_UPSERT_USER = """
+MERGE (u:User {id: $id})
+SET u.name = $name
+"""
+
+_DELETE_USER = """
+MATCH (user:User {id: $id})
+CALL (user) {
+    MATCH (user)-[:LAST_ACTION]->(:Action)-[:PREV_ACTION*0..]->(action:Action)
+    WITH DISTINCT action
+    DETACH DELETE action
+}
+DETACH DELETE user
+"""
+
 _UPSERT_INTERESTS = """
 MATCH (user:User {id: $user_id})
 CALL (user) {
@@ -45,22 +77,93 @@ SET interest.in_cart = item.in_cart,
     interest.score = item.score
 """
 
-_DELETE_USER = """
-MATCH (user:User {id: $id})
-CALL (user) {
-    MATCH (user)-[:LAST_ACTION]->(:Action)-[:PREV_ACTION*0..]->(action:Action)
-    WITH DISTINCT action
-    DETACH DELETE action
-}
-DETACH DELETE user
-"""
-
 _UPSERT_ACTION = """
 MERGE (action:Action {id: $id})
 ON CREATE SET action.timestamp = $timestamp, action.action_type = $action_type,
               action.trace_code = $id
 SET action.projected = coalesce(action.projected, false)
 RETURN action.projected AS projected
+"""
+
+_MARK_ACTION_PROJECTED = """
+MATCH (a:Action {id: $id})
+SET a.projected = true
+"""
+
+_UPSERT_CO_PURCHASED = """
+UNWIND $pairs AS pair
+MATCH (a:Product {id: pair[0]}), (b:Product {id: pair[1]})
+MERGE (a)-[purchase:CO_PURCHASED]->(b)
+SET purchase.co_count = coalesce(purchase.co_count, 0) + 1
+"""
+
+_LINK_ACTION_TARGETS = """
+MATCH (a:Action {id: $id})
+UNWIND $targets AS target
+MATCH (p:Product {id: target})
+MERGE (a)-[link:TARGETS]->(p)
+SET link.action_weight = $weight
+"""
+
+_GET_LAST_ACTION = """
+MATCH (:User {id: $user_id})-[:LAST_ACTION]->(head:Action)
+RETURN head.id AS id,
+       head.timestamp > $timestamp OR
+       (head.timestamp = $timestamp AND head.id > $id) AS newer
+"""
+
+_FIND_FOLLOWING_PRODUCT = """
+MATCH chain = (:Action {id: $head})-[:PREV_ACTION*0..]->(:Action {id: $newer})
+UNWIND nodes(chain) AS next_action
+MATCH (next_action)-[link:TARGETS]->(p:Product)
+WHERE coalesce(link.action_weight, 1.0) > 0
+RETURN p.id AS id
+ORDER BY next_action.timestamp, next_action.id, p.id
+LIMIT 1
+"""
+
+_PREPEND_LAST_ACTION = """
+MATCH (u:User {id: $user_id}), (a:Action {id: $id})
+OPTIONAL MATCH (u)-[last:LAST_ACTION]->(previous:Action)
+FOREACH (_ IN CASE WHEN previous IS NULL THEN [] ELSE [1] END |
+    DELETE last
+    MERGE (a)-[:PREV_ACTION]->(previous)
+)
+MERGE (u)-[:LAST_ACTION]->(a)
+"""
+
+_FIND_PRECEDING_PRODUCT = """
+MATCH (previous:Action {id: $previous})
+MATCH path = (previous)-[:PREV_ACTION*0..]->(:Action)-[link:TARGETS]->(source:Product)
+WHERE coalesce(link.action_weight, 1.0) > 0
+RETURN source.id AS id
+ORDER BY length(path), source.id
+LIMIT 1
+"""
+
+_UPDATE_NEXT_PRODUCT_TRANSITIONS = """
+UNWIND $changes AS item
+MATCH (source:Product {id: item.source}), (target:Product {id: item.target})
+MERGE (source)-[transition:NEXT_PRODUCT]->(target)
+SET transition.weight = coalesce(transition.weight, 0) + item.delta
+WITH transition
+WHERE transition.weight <= 0
+DELETE transition
+"""
+
+_INSERT_OLDER_ACTION = """
+MATCH (head:Action {id: $head})-[:PREV_ACTION*0..]->(newer:Action)
+WHERE newer.timestamp > $timestamp OR
+      (newer.timestamp = $timestamp AND newer.id > $id)
+WITH newer ORDER BY newer.timestamp, newer.id LIMIT 1
+MATCH (a:Action {id: $id})
+OPTIONAL MATCH (newer)-[old:PREV_ACTION]->(previous:Action)
+FOREACH (_ IN CASE WHEN previous IS NULL THEN [] ELSE [1] END |
+    DELETE old
+    MERGE (a)-[:PREV_ACTION]->(previous)
+)
+MERGE (newer)-[:PREV_ACTION]->(a)
+RETURN previous.id AS previous, newer.id AS newer
 """
 
 
@@ -115,17 +218,7 @@ class Neo4jProjectionRepository:
             tx.run(_DELETE_USER, id=str(changes.deleted_user_id)).consume()
         if changes.deleted_product_id is not None:
             tx.run(
-                """
-                MATCH (p:Product {id: $id})
-                OPTIONAL MATCH (p)-[:IN_SEGMENT]->(s:CategorySegment)
-                WITH p, collect(s) AS segments
-                DETACH DELETE p
-                WITH segments
-                UNWIND segments AS segment
-                WITH segment
-                WHERE NOT EXISTS { MATCH (:Product)-[:IN_SEGMENT]->(segment) }
-                DELETE segment
-                """,
+                _DELETE_PRODUCT,
                 id=str(changes.deleted_product_id),
             ).consume()
 
@@ -134,10 +227,7 @@ class Neo4jProjectionRepository:
         if changes.renamed_category is not None:
             category_id, name = changes.renamed_category
             tx.run(
-                """
-                MATCH (s:CategorySegment {category_id: $id})
-                SET s.category_name = $name
-                """,
+                _RENAME_CATEGORY_SEGMENT,
                 id=category_id,
                 name=name,
             ).consume()
@@ -157,12 +247,7 @@ class Neo4jProjectionRepository:
                 changes.action_weight,
             )
             tx.run(
-                """
-                UNWIND $pairs AS pair
-                MATCH (a:Product {id: pair[0]}), (b:Product {id: pair[1]})
-                MERGE (a)-[purchase:CO_PURCHASED]->(b)
-                SET purchase.co_count = coalesce(purchase.co_count, 0) + 1
-                """,
+                _UPSERT_CO_PURCHASED,
                 pairs=[
                     list(pair)
                     for pair in combinations(
@@ -170,15 +255,12 @@ class Neo4jProjectionRepository:
                     )
                 ],
             ).consume()
-            tx.run(
-                "MATCH (a:Action {id: $id}) SET a.projected = true",
-                id=str(event.id),
-            ).consume()
+            tx.run(_MARK_ACTION_PROJECTED, id=str(event.id)).consume()
 
     @staticmethod
     def _upsert_user(tx: ManagedTransaction, user: User) -> None:
         tx.run(
-            "MERGE (u:User {id: $id}) SET u.name = $name",
+            _UPSERT_USER,
             id=str(user.id),
             name=user.name,
         ).consume()
@@ -194,25 +276,14 @@ class Neo4jProjectionRepository:
         user_id = str(event.user_id)
         positive = weight > 0
         tx.run(
-            """
-            MATCH (a:Action {id: $id})
-            UNWIND $targets AS target
-            MATCH (p:Product {id: target})
-            MERGE (a)-[link:TARGETS]->(p)
-            SET link.action_weight = $weight
-            """,
+            _LINK_ACTION_TARGETS,
             id=action_id,
             targets=targets,
             weight=weight,
         ).consume()
 
         head = tx.run(
-            """
-            MATCH (:User {id: $user_id})-[:LAST_ACTION]->(head:Action)
-            RETURN head.id AS id,
-                   head.timestamp > $timestamp OR
-                   (head.timestamp = $timestamp AND head.id > $id) AS newer
-            """,
+            _GET_LAST_ACTION,
             user_id=user_id,
             timestamp=event.timestamp,
             id=action_id,
@@ -222,30 +293,14 @@ class Neo4jProjectionRepository:
             previous, newer = self._insert_older_action(tx, event, head["id"])
             if positive and targets:
                 following = tx.run(
-                    """
-                    MATCH chain = (:Action {id: $head})-[:PREV_ACTION*0..]->(:Action {id: $newer})
-                    UNWIND nodes(chain) AS next_action
-                    MATCH (next_action)-[link:TARGETS]->(p:Product)
-                    WHERE coalesce(link.action_weight, 1.0) > 0
-                    RETURN p.id AS id
-                    ORDER BY next_action.timestamp, next_action.id, p.id
-                    LIMIT 1
-                    """,
+                    _FIND_FOLLOWING_PRODUCT,
                     head=head["id"],
                     newer=newer,
                 ).single()
         else:
             previous = head["id"] if head is not None else None
             tx.run(
-                """
-                MATCH (u:User {id: $user_id}), (a:Action {id: $id})
-                OPTIONAL MATCH (u)-[last:LAST_ACTION]->(previous:Action)
-                FOREACH (_ IN CASE WHEN previous IS NULL THEN [] ELSE [1] END |
-                    DELETE last
-                    MERGE (a)-[:PREV_ACTION]->(previous)
-                )
-                MERGE (u)-[:LAST_ACTION]->(a)
-                """,
+                _PREPEND_LAST_ACTION,
                 user_id=user_id,
                 id=action_id,
             ).consume()
@@ -253,12 +308,7 @@ class Neo4jProjectionRepository:
         if positive and targets:
             preceding = (
                 tx.run(
-                    """
-                MATCH (previous:Action {id: $previous})
-                MATCH path = (previous)-[:PREV_ACTION*0..]->(:Action)-[link:TARGETS]->(source:Product)
-                WHERE coalesce(link.action_weight, 1.0) > 0
-                RETURN source.id AS id ORDER BY length(path), source.id LIMIT 1
-                """,
+                    _FIND_PRECEDING_PRODUCT,
                     previous=previous,
                 ).single()
                 if previous is not None
@@ -272,15 +322,7 @@ class Neo4jProjectionRepository:
             changes[(current, after)] += 1
             changes[(before, after)] -= 1
             tx.run(
-                """
-                UNWIND $changes AS item
-                MATCH (source:Product {id: item.source}), (target:Product {id: item.target})
-                MERGE (source)-[transition:NEXT_PRODUCT]->(target)
-                SET transition.weight = coalesce(transition.weight, 0) + item.delta
-                WITH transition
-                WHERE transition.weight <= 0
-                DELETE transition
-                """,
+                _UPDATE_NEXT_PRODUCT_TRANSITIONS,
                 changes=[
                     {"source": source, "target": target, "delta": delta}
                     for (source, target), delta in changes.items()
@@ -298,20 +340,7 @@ class Neo4jProjectionRepository:
         head: str,
     ) -> tuple[str | None, str]:
         row = tx.run(
-            """
-            MATCH (head:Action {id: $head})-[:PREV_ACTION*0..]->(newer:Action)
-            WHERE newer.timestamp > $timestamp OR
-                  (newer.timestamp = $timestamp AND newer.id > $id)
-            WITH newer ORDER BY newer.timestamp, newer.id LIMIT 1
-            MATCH (a:Action {id: $id})
-            OPTIONAL MATCH (newer)-[old:PREV_ACTION]->(previous:Action)
-            FOREACH (_ IN CASE WHEN previous IS NULL THEN [] ELSE [1] END |
-                DELETE old
-                MERGE (a)-[:PREV_ACTION]->(previous)
-            )
-            MERGE (newer)-[:PREV_ACTION]->(a)
-            RETURN previous.id AS previous, newer.id AS newer
-            """,
+            _INSERT_OLDER_ACTION,
             head=head,
             timestamp=event.timestamp,
             id=str(event.id),

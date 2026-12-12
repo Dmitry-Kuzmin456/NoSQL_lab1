@@ -82,8 +82,13 @@ services:
       CASSANDRA_RACK: rack1
       CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch
       CASSANDRA_SEEDS: cassandra1
-      MAX_HEAP_SIZE: 512M
-      HEAP_NEWSIZE: 128M
+      MAX_HEAP_SIZE: 384M
+      MAX_DIRECT_MEMORY_SIZE: 128M
+      JVM_EXTRA_OPTS: "-XX:-AlwaysPreTouch -Xms128M -XX:ParallelGCThreads=2 -XX:ConcGCThreads=2"
+    ulimits:
+      memlock:
+        soft: 0
+        hard: 0
     ports:
       - "9042:9042"
     volumes:
@@ -105,8 +110,13 @@ services:
       CASSANDRA_RACK: rack1
       CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch
       CASSANDRA_SEEDS: cassandra1
-      MAX_HEAP_SIZE: 512M
-      HEAP_NEWSIZE: 128M
+      MAX_HEAP_SIZE: 384M
+      MAX_DIRECT_MEMORY_SIZE: 128M
+      JVM_EXTRA_OPTS: "-XX:-AlwaysPreTouch -Xms128M -XX:ParallelGCThreads=2 -XX:ConcGCThreads=2"
+    ulimits:
+      memlock:
+        soft: 0
+        hard: 0
     ports:
       - "9043:9042"
     volumes:
@@ -131,13 +141,20 @@ services:
       CASSANDRA_RACK: rack1
       CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch
       CASSANDRA_SEEDS: cassandra1
-      MAX_HEAP_SIZE: 512M
-      HEAP_NEWSIZE: 128M
+      MAX_HEAP_SIZE: 384M
+      MAX_DIRECT_MEMORY_SIZE: 128M
+      JVM_EXTRA_OPTS: "-XX:-AlwaysPreTouch -Xms128M -XX:ParallelGCThreads=2 -XX:ConcGCThreads=2"
+    ulimits:
+      memlock:
+        soft: 0
+        hard: 0
     ports:
       - "9044:9042"
     volumes:
       - cassandra3-data:/var/lib/cassandra
     depends_on:
+      cassandra1:
+        condition: service_healthy
       cassandra2:
         condition: service_healthy
     healthcheck:
